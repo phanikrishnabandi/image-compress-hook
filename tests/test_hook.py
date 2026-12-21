@@ -53,6 +53,14 @@ class HookTest(unittest.TestCase):
             self.assertEqual(new.convert("RGBA").tobytes(), old.convert("RGBA").tobytes())
         self.assertIsNone(self.run_hook(path=out))
 
+    def test_lossy_fallback_keeps_resolution(self):
+        noise = [Image.effect_noise((400, 300), 40) for _ in range(3)]
+        Image.merge("RGB", noise).save(self.path)
+        out = self.run_hook("Use compressed")["reason"].splitlines()[-1]
+        self.assertLess(os.path.getsize(out), os.path.getsize(self.path))
+        with Image.open(out) as new:
+            self.assertEqual(new.size, (400, 300))
+
     def test_no_display_holds_unless_original_tag(self):
         self.assertEqual(self.run_hook("NoDisplay")["decision"], "block")
         self.assertIsNone(self.run_hook("NoDisplay", prompt="describe #original"))

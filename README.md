@@ -4,7 +4,9 @@ A [Claude Code](https://code.claude.com/docs/en/overview) hook that holds any
 message with an attached image, shows the original and compressed size, and
 lets you choose what to send.
 
-- Lossless only (WebP or optimised PNG): every pixel and the resolution stay the same.
+- The resolution never changes. Lossless WebP or optimised PNG is used when it
+  saves at least 10%. Otherwise a 256-colour PNG or WebP quality 90 may be
+  offered, and the dialog says it loses some quality.
 - Compression runs on your computer. A held message does not reach the model.
 - Your source image is never changed.
 

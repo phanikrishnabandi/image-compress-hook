@@ -2,8 +2,8 @@
 """Claude Code UserPromptSubmit hook: compress attached images before sending.
 
 A message with an image is held until you choose what to send. Compression is
-lossless, keeps the same width x height, runs locally, and never modifies the
-source image. Works on macOS, Windows and Linux.
+runs locally, keeps the same width x height and never modifies the source image.
+Lossless methods are tried first; a lossy one is offered only when needed. Works on macOS, Windows and Linux.
 """
 import hashlib
 import json
@@ -61,25 +61,46 @@ def prepare_folder():
         block("Image check: the temp folder is not safe, so nothing was sent.")
 
 
-def compress(img, name):
-    """Return the smallest pixel-identical version as (size, path), or None."""
+def compress(img, name, original_size):
+    """Return (size, path, lossy) for the version to offer, or None.
+
+    A pixel-identical version is preferred if it saves at least 10%. Otherwise
+    the smallest version overall is offered and marked as lossy when it is.
+    """
     from PIL import Image
 
     target = pixel_id(img)
     keep = {"icc_profile": img.info["icc_profile"]} if img.info.get("icc_profile") else {}
-    attempts = [("webp", {"lossless": True, "method": 6, "exact": True}),
-                ("png", {"optimize": True})]
-    found = []
-    for ext, options in attempts:
-        path = os.path.join(WORK, f"{name}_compressed.{ext}")
+    attempts = [
+        ("webp", "webp", False, {"lossless": True, "method": 6, "exact": True}),
+        ("png", "png", False, {"optimize": True}),
+        ("256.png", "png", True, {"optimize": True}),
+        ("q90.webp", "webp", True, {"quality": 90, "method": 6}),
+    ]
+    exact, lossy = [], []
+    for suffix, fmt, is_lossy, options in attempts:
+        path = os.path.join(WORK, f"{name}_compressed.{suffix}")
         try:
-            img.save(path, **options, **keep)
+            source = img
+            if suffix == "256.png":
+                # Method 2 is fast octree, the one that accepts transparency.
+                source = img.convert("RGBA").quantize(colors=256, method=2)
+            source.save(path, format=fmt, **options, **keep)
             with Image.open(path) as check:
-                if pixel_id(check) == target:
-                    found.append((os.path.getsize(path), path))
+                if check.size != img.size:
+                    continue
+                identical = pixel_id(check) == target
         except (OSError, ValueError, KeyError):
             continue
-    return min(found) if found else None
+        result = (os.path.getsize(path), path, not identical)
+        if identical:
+            exact.append(result)
+        elif is_lossy:
+            lossy.append(result)
+    if exact and min(exact)[0] <= original_size * 0.9:
+        return min(exact)
+    smallest = min(exact + lossy, default=None)
+    return smallest if smallest and smallest[0] <= original_size * 0.9 else None
 
 
 def mac_dialog(message, buttons):
@@ -187,18 +208,20 @@ def handle(images, prompt):
             if key in approved_ids():
                 continue
             animated = getattr(img, "is_animated", False)
-            best = None if animated else compress(img, f"{key[-12:]}_{number}")
+            best = None if animated else compress(img, f"{key[-12:]}_{number}", size)
             dims = f"{img.width}x{img.height}"
 
         head = f"Image {number} of {len(images)}\n\nOriginal: {human(size)}, {dims}\n"
-        if best and best[0] < size:
+        if best:
             saved = (1 - best[0] / size) * 100
             message = (head + f"Compressed: {human(best[0])}, {dims} "
-                       f"({saved:.0f}% smaller)\n\nWhich one do you want to send?")
+                       f"({saved:.0f}% smaller)\n"
+                       + ("Slight quality loss: check small text.\n" if best[2]
+                          else "Lossless: every pixel is the same.\n")
+                       + "\nWhich one do you want to send?")
             buttons = ["Cancel", "Send original", "Use compressed"]
         else:
-            best = None
-            message = head + "No smaller lossless version is possible."
+            message = head + "No version at least 10% smaller is possible."
             buttons = ["Cancel", "Send original"]
 
         try:
