@@ -16,6 +16,8 @@ class HookTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.tmp.name, "shot é.png")
         image = Image.new("RGB", (640, 360), "white")
+        ImageDraw.Draw(image).rectangle((0, 0, 639, 359), outline="black")
+        image.putpixel((0, 0), (255, 255, 255))
         ImageDraw.Draw(image).text((20, 20), "hello " + self.id(), fill="black")
         ImageDraw.Draw(image).rectangle((300, 100, 600, 300), fill=tuple(os.urandom(3)))
         image.save(self.path)
@@ -52,6 +54,25 @@ class HookTest(unittest.TestCase):
             self.assertEqual(new.size, old.size)
             self.assertEqual(new.convert("RGBA").tobytes(), old.convert("RGBA").tobytes())
         self.assertIsNone(self.run_hook(path=out))
+
+    def test_large_screenshot_uses_fewer_pixels(self):
+        image = Image.new("RGB", (2400, 1600), "white")
+        ImageDraw.Draw(image).rectangle((100, 100, 2300, 1500), outline="black", width=8)
+        ImageDraw.Draw(image).text((200, 200), self.id(), fill="black")
+        image.save(self.path)
+        reason = self.run_hook("Use compressed")["reason"]
+        with Image.open(reason.splitlines()[-1]) as new:
+            self.assertLess(new.width, 2400)
+            self.assertGreaterEqual(new.width, 1100)
+
+    @unittest.skipUnless(sys.platform == "darwin", "needs macOS sips")
+    def test_heic_path_in_prompt_is_converted(self):
+        heic = os.path.join(self.tmp.name, "my photo.heic")
+        subprocess.run(["sips", "-s", "format", "heic", self.path, "--out", heic],
+                       check=True, capture_output=True)
+        out = self.run_raw({"prompt": f"look at '{heic}'"}, "Use compressed")
+        with Image.open(out["reason"].splitlines()[-1]) as new:
+            self.assertIn(new.format, ("WEBP", "PNG"))
 
     def test_lossy_fallback_keeps_resolution(self):
         noise = [Image.effect_noise((400, 300), 40) for _ in range(3)]

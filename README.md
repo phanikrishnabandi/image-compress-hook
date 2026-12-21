@@ -4,9 +4,14 @@ A [Claude Code](https://code.claude.com/docs/en/overview) hook that holds any
 message with an attached image, shows the original and compressed size, and
 lets you choose what to send.
 
-- The resolution never changes. Lossless WebP or optimised PNG is used when it
+- When the image is not downscaled, the resolution is unchanged. Lossless WebP or optimised PNG is used when it
   saves at least 10%. Otherwise a 256-colour PNG or WebP quality 90 may be
   offered, and the dialog says it loses some quality.
+- To save tokens, it can offer to crop blank borders and downscale large
+  images (screenshots to about 1456 px, photos to 1092 px, never below half).
+  You choose each time. Token figures are estimates for high-resolution models.
+- HEIC is converted on macOS with `sips`; elsewhere install `pillow-heif`.
+  If attaching HEIC does nothing, paste the file path into your message.
 - Compression runs on your computer. A held message does not reach the model.
 - Your source image is never changed.
 
