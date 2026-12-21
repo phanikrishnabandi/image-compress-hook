@@ -33,7 +33,7 @@ Linux packages on Debian or Ubuntu:
 sudo apt install python3-tk python3-pip xclip
 ```
 
-**Tested:** macOS with the terminal and Code tab. Windows and Linux are covered
+**Status: beta (0.1.0).** The dialog has been used by hand on macOS only. Windows and Linux are covered
 only by the automated tests in `.github/workflows`, which cannot click the
 dialog or use the clipboard. Reports are welcome.
 
@@ -81,14 +81,15 @@ python install.py --uninstall
 ## Privacy and limits
 
 - Compressed copies are kept in `/tmp/claude-image-compress-<user id>`
-  (Windows: `%TEMP%\claude-image-compress`) until the system clears it.
+  (Windows: `%TEMP%\claude-image-compress`). Copies older than 24 hours are
+  deleted the next time the hook runs.
 - A blocked prompt can still appear in local transcripts and history.
 - The hook sees the copy Claude Code saved, which may differ from your file.
 - A hook cannot replace an attachment, so sending the compressed file takes a second send.
 - Animated images are only offered as originals.
-- If Python or the script is removed without uninstalling, `onFailure: block`
-  can hold **all** messages. Delete the `UserPromptSubmit` entry for
-  `image_compress.py` from `~/.claude/settings.json`.
+- If Python or the hook script stops working, text messages still go through and
+  images are held. Re-run `install.py` to repair it. If the launcher file itself
+  is deleted, remove the `image_compress` entry from `~/.claude/settings.json`.
 
 ## Test
 

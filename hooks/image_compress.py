@@ -13,7 +13,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
+__version__ = "0.1.0"
+MAX_AGE = 24 * 3600  # temporary copies older than this are deleted
 BASE = tempfile.gettempdir() if os.name == "nt" else "/tmp"
 # One folder per user, because /tmp is shared on macOS and Linux.
 SUFFIX = "" if os.name == "nt" else f"-{os.getuid()}"
@@ -53,6 +56,22 @@ def approved_ids():
 def approve(keys):
     with open(APPROVED, "a", encoding="utf-8") as f:
         f.write("".join(k + "\n" for k in keys))
+
+
+def cleanup():
+    """Delete old temporary copies. Runs on every message; never blocks one."""
+    try:
+        if os.path.islink(WORK) or not os.path.isdir(WORK):
+            return
+        if os.name != "nt" and os.stat(WORK).st_uid != os.getuid():
+            return
+        limit = time.time() - MAX_AGE
+        with os.scandir(WORK) as entries:
+            for entry in entries:
+                if entry.is_file(follow_symlinks=False) and entry.stat().st_mtime < limit:
+                    os.remove(entry.path)
+    except OSError:
+        pass
 
 
 def prepare_folder():
@@ -347,7 +366,8 @@ def handle(images, prompt):
 
 
 def main():
-    raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    raw = sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
+    cleanup()
     try:
         data = json.loads(raw)
         prompt = data.get("prompt") or ""

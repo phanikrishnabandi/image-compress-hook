@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from PIL import Image, ImageDraw
@@ -88,6 +89,51 @@ class HookTest(unittest.TestCase):
 
     def test_missing_file_blocks(self):
         self.assertEqual(self.run_hook(path=self.path + ".gone")["decision"], "block")
+
+
+class CleanupTest(unittest.TestCase):
+    def test_only_old_copies_are_deleted(self):
+        sys.path.insert(0, os.path.join(ROOT, "hooks"))
+        import image_compress as hook
+
+        hook.prepare_folder()
+        old = os.path.join(hook.WORK, "test_old_compressed.png")
+        new = os.path.join(hook.WORK, "test_new_compressed.png")
+        for path in (old, new):
+            with open(path, "w") as f:
+                f.write("x")
+        past = time.time() - hook.MAX_AGE - 60
+        os.utime(old, (past, past))
+        hook.cleanup()
+        self.assertFalse(os.path.exists(old))
+        self.assertTrue(os.path.exists(new))
+        os.remove(new)
+
+
+class LauncherTest(unittest.TestCase):
+    TEXT = {"prompt": "hello é"}
+    IMAGE = {"prompt": "hi", "attachments": [{"type": "image", "file_path": "missing.png"}]}
+
+    def launch(self, payload, python):
+        name = os.path.join(ROOT, "hooks", "image_compress_launcher.")
+        if os.name == "nt":
+            command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                       "-File", name + "ps1", python, HOOK]
+        else:
+            command = ["/bin/sh", name + "sh", python, HOOK]
+        return subprocess.run(command, input=json.dumps(payload, ensure_ascii=False).encode(),
+                              capture_output=True, env={**os.environ, "IMGCOMPRESS_TEST": "Cancel"})
+
+    def test_working_hook(self):
+        result = self.launch(self.TEXT, sys.executable)
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, b""))
+        result = self.launch(self.IMAGE, sys.executable)
+        self.assertEqual(json.loads(result.stdout)["decision"], "block")
+
+    def test_missing_python_holds_images_only(self):
+        missing = os.path.join(ROOT, "no-such-python")
+        self.assertEqual(self.launch(self.TEXT, missing).returncode, 0)
+        self.assertEqual(self.launch(self.IMAGE, missing).returncode, 2)
 
 
 class InstallTest(unittest.TestCase):

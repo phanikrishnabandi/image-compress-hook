@@ -14,6 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
 SETTINGS = os.path.join(CONFIG, "settings.json")
 TARGET = os.path.join(CONFIG, "hooks", "image_compress.py")
+LAUNCHER_NAME = "image_compress_launcher." + ("ps1" if os.name == "nt" else "sh")
+LAUNCHER = os.path.join(CONFIG, "hooks", LAUNCHER_NAME)
 
 
 def ours(hook):
@@ -36,9 +38,12 @@ def save(settings):
     os.makedirs(CONFIG, exist_ok=True)
     if os.path.exists(SETTINGS):
         shutil.copy2(SETTINGS, SETTINGS + ".bak")
-    with open(SETTINGS, "w", encoding="utf-8") as f:
+    # Write beside the file and swap, so an interruption cannot truncate it.
+    temporary = SETTINGS + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as f:
         json.dump(settings, f, indent=2)
         f.write("\n")
+    os.replace(temporary, SETTINGS)
 
 
 def without_ours(settings):
@@ -87,15 +92,22 @@ def check_requirements():
 def main():
     if "--uninstall" in sys.argv[1:]:
         save(without_ours(load()))
-        if os.path.exists(TARGET):
-            os.remove(TARGET)
+        for path in (TARGET, LAUNCHER):
+            if os.path.exists(path):
+                os.remove(path)
         print("Removed. Start a new Claude Code session.")
         return
     check_requirements()
     settings = without_ours(load())
     os.makedirs(os.path.dirname(TARGET), exist_ok=True)
     shutil.copy2(os.path.join(HERE, "hooks", "image_compress.py"), TARGET)
-    entry = {"type": "command", "command": sys.executable, "args": [TARGET],
+    shutil.copy2(os.path.join(HERE, "hooks", LAUNCHER_NAME), LAUNCHER)
+    if os.name == "nt":
+        command, args = "powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass",
+                                           "-File", LAUNCHER, sys.executable, TARGET]
+    else:
+        command, args = "/bin/sh", [LAUNCHER, sys.executable, TARGET]
+    entry = {"type": "command", "command": command, "args": args,
              "timeout": 600, "onFailure": "block"}
     settings.setdefault("hooks", {}).setdefault("UserPromptSubmit", []).append({"hooks": [entry]})
     save(settings)
